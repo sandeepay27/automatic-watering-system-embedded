@@ -1,101 +1,140 @@
 #include <ESP8266WiFi.h>
-#include <ThingSpeak.h>
 
-// ----------- WIFI CONFIG -----------
-const char* ssid = "Dialog 4G 076";
-const char* password = "F238FFC1";
+#include "config.h"
+#include "sensor.h"
+#include "pump_control.h"
+#include "thingspeak_handler.h"
+#include "web_server.h"
+#include "telegram_bot.h"
+#include "ota_handler.h"
 
-// ----------- THINGSPEAK CONFIG -----------
-unsigned long channelID = 3272861;
-const char* writeAPIKey = "Y6QEC7GVR97RY5EQ";
+// ----------- RUNTIME STATE -----------
+int threshold = DEFAULT_THRESHOLD;
+int moisturePercent = 0;
 
-WiFiClient client;
-
-// ----------- PIN CONFIG -----------
-#define SENSOR A0
-#define RELAY D1
-
-// ----------- CALIBRATION VALUES -----------
-// !!! CHANGE THESE AFTER TESTING RAW VALUES !!!
-int dryValue = 850;   // Raw value when sensor is DRY (example)
-int wetValue = 350;   // Raw value when sensor is WET (example)
-
-// ----------- SETTINGS -----------
-int threshold = 25;       // Pump turns ON if moisture % < threshold
-int pumpDuration = 3000;  // 3 seconds
-unsigned long lastPumpTime = 0;
+unsigned long lastSensorRead = 0;
+unsigned long lastThingSpeakSend = 0;
+unsigned long lastTelegramCheck = 0;
+unsigned long lastWiFiCheck = 0;
+bool pumpTriggeredThisCycle = false;
 
 void connectWiFi() {
-    WiFi.begin(ssid, password);
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASS);
     Serial.print("Connecting to WiFi");
 
-    while (WiFi.status() != WL_CONNECTED) {
+    int attempts = 0;
+    while (WiFi.status() != WL_CONNECTED && attempts < 40) {
         delay(500);
         Serial.print(".");
+        attempts++;
     }
 
-    Serial.println("\nConnected!");
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.println("\nWiFi Connected!");
+        Serial.print("IP Address: ");
+        Serial.println(WiFi.localIP());
+    } else {
+        Serial.println("\nWiFi connection failed - will retry");
+    }
+}
+
+void checkWiFiConnection() {
+    if (WiFi.status() != WL_CONNECTED) {
+        Serial.println("WiFi disconnected - reconnecting...");
+        WiFi.reconnect();
+
+        int attempts = 0;
+        while (WiFi.status() != WL_CONNECTED && attempts < 20) {
+            delay(500);
+            Serial.print(".");
+            attempts++;
+        }
+
+        if (WiFi.status() == WL_CONNECTED) {
+            Serial.println("\nWiFi Reconnected!");
+            Serial.print("IP: ");
+            Serial.println(WiFi.localIP());
+            sendTelegramAlert("WiFi reconnected. IP: " + WiFi.localIP().toString());
+        }
+    }
 }
 
 void setup() {
     Serial.begin(115200);
+    Serial.println("\n=== Automatic Watering System ===");
 
-    pinMode(RELAY, OUTPUT);
-    digitalWrite(RELAY, HIGH); // Relay OFF (active LOW)
-
+    initPump();
     connectWiFi();
-    ThingSpeak.begin(client);
+    initThingSpeak();
+    initOTA();
 
-    Serial.println("System Started...");
+    wsSetPointers(&threshold, &moisturePercent);
+    initWebServer();
+
+    tgSetPointers(&threshold, &moisturePercent);
+    initTelegram();
+    sendBootMessage();
+
+    Serial.println("System Started - All modules initialized");
+    Serial.print("Dashboard: http://");
+    Serial.println(WiFi.localIP());
 }
 
 void loop() {
+    ArduinoOTA.handle();
+    server.handleClient();
 
-    int rawValue = analogRead(SENSOR);
+    unsigned long now = millis();
 
-    // Proper calibrated percentage
-    int moisturePercent = map(rawValue, dryValue, wetValue, 0, 100);
-    moisturePercent = constrain(moisturePercent, 0, 100);
+    // Read sensor on interval
+    if (now - lastSensorRead >= SENSOR_INTERVAL) {
+        moisturePercent = readMoisturePercent();
+        lastSensorRead = now;
 
-    int pumpStatus = 0;
-    unsigned long currentTime = millis();
+        Serial.print("Raw: ");
+        Serial.print(readRawValue());
+        Serial.print(" | Moisture %: ");
+        Serial.println(moisturePercent);
 
-    Serial.print("Raw: ");
-    Serial.print(rawValue);
-    Serial.print(" | Moisture %: ");
-    Serial.println(moisturePercent);
+        // Pump control: activate if below threshold and not already running
+        pumpTriggeredThisCycle = false;
+        if (moisturePercent < threshold && !isPumpRunning()) {
+            startPump();
+            pumpTriggeredThisCycle = true;
+            sendPumpAlert(moisturePercent);
+        } else if (moisturePercent >= threshold) {
+            Serial.println("Soil Wet -> Pump OFF");
+        }
 
-    // ----------- RELAY LOGIC (FIXED) -----------
-    if (moisturePercent < threshold) {
-        Serial.println("Soil Dry → Pump ON");
-        digitalWrite(RELAY, LOW);
-        pumpStatus = 1;
-        lastPumpTime = currentTime;
-
-        delay(pumpDuration);
-
-        digitalWrite(RELAY, HIGH);
-        Serial.println("Pump OFF");
-    } else {
-        Serial.println("Soil Wet → Pump OFF");
+        // Critical moisture alert (below 10% even after recent pump)
+        if (moisturePercent < 10 && !pumpTriggeredThisCycle && getSecondsSinceLastPump() < 120) {
+            sendCriticalAlert(moisturePercent);
+        }
     }
 
-    // ----------- SEND DATA TO THINGSPEAK -----------
-    unsigned long secondsSincePump = (currentTime - lastPumpTime) / 1000;
+    updatePump();
 
-    ThingSpeak.setField(1, moisturePercent);
-    ThingSpeak.setField(2, pumpStatus);
-    ThingSpeak.setField(3, (long)secondsSincePump);
-    ThingSpeak.setField(4, threshold);
-
-    int status = ThingSpeak.writeFields(channelID, writeAPIKey);
-
-    if (status == 200) {
-        Serial.println("Data sent to ThingSpeak");
-    } else {
-        Serial.print("ThingSpeak Error: ");
-        Serial.println(status);
+    // Send to ThingSpeak on interval
+    if (now - lastThingSpeakSend >= THINGSPEAK_INTERVAL) {
+        sendToThingSpeak(
+            moisturePercent,
+            getPumpStatus(),
+            (long)getSecondsSinceLastPump(),
+            threshold
+        );
+        lastThingSpeakSend = now;
     }
 
-    delay(15000);
+    // Check Telegram messages on interval
+    if (now - lastTelegramCheck >= TELEGRAM_CHECK_INTERVAL) {
+        handleTelegramMessages();
+        lastTelegramCheck = now;
+    }
+
+    // Periodic WiFi health check
+    if (now - lastWiFiCheck >= WIFI_CHECK_INTERVAL) {
+        checkWiFiConnection();
+        lastWiFiCheck = now;
+    }
 }

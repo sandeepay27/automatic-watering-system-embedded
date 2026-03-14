@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Watering System Dashboard</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #0f1923;
+    color: #e0e6ed;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  .header {
+    text-align: center;
+    padding: 20px 0 10px;
+  }
+  .header h1 {
+    font-size: 1.4em;
+    color: #4fc3f7;
+    font-weight: 600;
+  }
+  .header .subtitle {
+    font-size: 0.85em;
+    color: #78909c;
+    margin-top: 4px;
+  }
+  .status-dot {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .dot-green { background: #66bb6a; box-shadow: 0 0 8px #66bb6a88; }
+  .dot-red { background: #ef5350; box-shadow: 0 0 8px #ef535088; }
+  .dot-orange { background: #ffa726; box-shadow: 0 0 8px #ffa72688; }
+
+  .gauge-container {
+    display: flex;
+    justify-content: center;
+    padding: 20px 0;
+  }
+  .gauge-wrap {
+    position: relative;
+    width: 200px; height: 200px;
+  }
+  .gauge-wrap svg {
+    transform: rotate(-90deg);
+  }
+  .gauge-bg {
+    fill: none;
+    stroke: #1e2d3d;
+    stroke-width: 14;
+  }
+  .gauge-fill {
+    fill: none;
+    stroke-width: 14;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.8s ease, stroke 0.5s ease;
+  }
+  .gauge-text {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+  }
+  .gauge-value {
+    font-size: 2.8em;
+    font-weight: 700;
+    color: #fff;
+  }
+  .gauge-label {
+    font-size: 0.85em;
+    color: #78909c;
+    margin-top: -4px;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    max-width: 500px;
+    margin: 0 auto 16px;
+  }
+  .card {
+    background: #172633;
+    border-radius: 12px;
+    padding: 16px;
+    border: 1px solid #1e3a4f;
+  }
+  .card-label {
+    font-size: 0.75em;
+    color: #78909c;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .card-value {
+    font-size: 1.4em;
+    font-weight: 600;
+    margin-top: 4px;
+    color: #fff;
+  }
+  .card-full {
+    grid-column: 1 / -1;
+  }
+
+  .controls {
+    max-width: 500px;
+    margin: 0 auto 16px;
+    background: #172633;
+    border-radius: 12px;
+    padding: 20px;
+    border: 1px solid #1e3a4f;
+  }
+  .controls h3 {
+    font-size: 0.9em;
+    color: #4fc3f7;
+    margin-bottom: 16px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .control-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .control-row:last-child { margin-bottom: 0; }
+  .control-label {
+    font-size: 0.9em;
+    color: #b0bec5;
+  }
+  .control-val {
+    font-size: 0.9em;
+    color: #4fc3f7;
+    font-weight: 600;
+    min-width: 40px;
+    text-align: right;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    flex: 1;
+    margin: 0 12px;
+    height: 6px;
+    background: #1e3a4f;
+    border-radius: 3px;
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: #4fc3f7;
+    cursor: pointer;
+    box-shadow: 0 0 6px #4fc3f788;
+  }
+
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 10px;
+    font-size: 1em;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .btn-pump {
+    background: linear-gradient(135deg, #1565c0, #1e88e5);
+    color: #fff;
+    margin: 0 auto 12px;
+    max-width: 500px;
+  }
+  .btn-pump:hover { background: linear-gradient(135deg, #1e88e5, #42a5f5); }
+  .btn-pump:active { transform: scale(0.98); }
+  .btn-pump:disabled {
+    background: #37474f;
+    color: #78909c;
+    cursor: not-allowed;
+  }
+
+  .info {
+    max-width: 500px;
+    margin: 0 auto;
+    background: #172633;
+    border-radius: 12px;
+    padding: 16px;
+    border: 1px solid #1e3a4f;
+  }
+  .info h3 {
+    font-size: 0.9em;
+    color: #4fc3f7;
+    margin-bottom: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    font-size: 0.85em;
+    border-bottom: 1px solid #1e2d3d;
+  }
+  .info-row:last-child { border: none; }
+  .info-key { color: #78909c; }
+  .info-val { color: #b0bec5; font-weight: 500; }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: #2e7d32;
+    color: #fff;
+    padding: 12px 24px;
+    border-radius: 8px;
+    font-size: 0.9em;
+    opacity: 0;
+    transition: all 0.3s ease;
+    z-index: 999;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  .toast.error { background: #c62828; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Automatic Watering System</h1>
+  <div class="subtitle" id="connStatus">
+    <span class="status-dot dot-green"></span> Connected
+  </div>
+</div>
+
+<div class="gauge-container">
+  <div class="gauge-wrap">
+    <svg width="200" height="200" viewBox="0 0 200 200">
+      <circle class="gauge-bg" cx="100" cy="100" r="86"/>
+      <circle class="gauge-fill" id="gaugeArc" cx="100" cy="100" r="86"
+        stroke-dasharray="540.35" stroke-dashoffset="540.35"/>
+    </svg>
+    <div class="gauge-text">
+      <div class="gauge-value" id="moistVal">--</div>
+      <div class="gauge-label">Moisture</div>
+    </div>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card">
+    <div class="card-label">Pump Status</div>
+    <div class="card-value" id="pumpStat">
+      <span class="status-dot dot-green"></span> Idle
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-label">Last Pump</div>
+    <div class="card-value" id="lastPump">--</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Threshold</div>
+    <div class="card-value" id="threshDisp">--%</div>
+  </div>
+  <div class="card">
+    <div class="card-label">WiFi Signal</div>
+    <div class="card-value" id="rssiDisp">-- dBm</div>
+  </div>
+</div>
+
+<button class="btn btn-pump" id="pumpBtn" onclick="triggerPump()">
+  Trigger Pump Manually
+</button>
+
+<div class="controls">
+  <h3>Controls</h3>
+  <div class="control-row">
+    <span class="control-label">Threshold</span>
+    <input type="range" id="threshSlider" min="0" max="100" value="25"
+      oninput="document.getElementById('threshLive').textContent=this.value+'%'"
+      onchange="setThreshold(this.value)">
+    <span class="control-val" id="threshLive">25%</span>
+  </div>
+  <div class="control-row">
+    <span class="control-label">Pump Duration</span>
+    <input type="range" id="durationSlider" min="1" max="30" value="3"
+      oninput="document.getElementById('durLive').textContent=this.value+'s'"
+      onchange="setSettings()">
+    <span class="control-val" id="durLive">3s</span>
+  </div>
+</div>
+
+<div class="info">
+  <h3>System Info</h3>
+  <div class="info-row">
+    <span class="info-key">Uptime</span>
+    <span class="info-val" id="uptime">--</span>
+  </div>
+  <div class="info-row">
+    <span class="info-key">IP Address</span>
+    <span class="info-val" id="ipAddr">--</span>
+  </div>
+  <div class="info-row">
+    <span class="info-key">Pump Duration</span>
+    <span class="info-val" id="durInfo">--</span>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+function showToast(msg, isError) {
+  var t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isError ? ' error' : '');
+  setTimeout(function() { t.className = 'toast'; }, 2500);
+}
+
+function gaugeColor(v) {
+  if (v < 20) return '#ef5350';
+  if (v < 40) return '#ffa726';
+  return '#66bb6a';
+}
+
+function formatUptime(s) {
+  var d = Math.floor(s / 86400);
+  var h = Math.floor((s % 86400) / 3600);
+  var m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + 'd ' + h + 'h ' + m + 'm';
+  if (h > 0) return h + 'h ' + m + 'm';
+  return m + 'm ' + (s % 60) + 's';
+}
+
+function formatLastPump(s) {
+  if (s === 0) return 'Never';
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  return Math.floor(s / 3600) + 'h ago';
+}
+
+function updateDashboard() {
+  fetch('/api/status')
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      var circ = 540.35;
+      var offset = circ - (d.moisture / 100) * circ;
+      var arc = document.getElementById('gaugeArc');
+      arc.style.strokeDashoffset = offset;
+      arc.style.stroke = gaugeColor(d.moisture);
+
+      document.getElementById('moistVal').textContent = d.moisture + '%';
+
+      var ps = document.getElementById('pumpStat');
+      if (d.pumpRunning) {
+        ps.innerHTML = '<span class="status-dot dot-orange"></span> Running';
+      } else {
+        ps.innerHTML = '<span class="status-dot dot-green"></span> Idle';
+      }
+
+      document.getElementById('lastPump').textContent = formatLastPump(d.secsSincePump);
+      document.getElementById('threshDisp').textContent = d.threshold + '%';
+      document.getElementById('rssiDisp').textContent = d.wifiRSSI + ' dBm';
+      document.getElementById('uptime').textContent = formatUptime(d.uptime);
+      document.getElementById('ipAddr').textContent = d.ip;
+      document.getElementById('durInfo').textContent = (d.pumpDuration / 1000) + 's';
+
+      document.getElementById('threshSlider').value = d.threshold;
+      document.getElementById('threshLive').textContent = d.threshold + '%';
+      document.getElementById('durationSlider').value = d.pumpDuration / 1000;
+      document.getElementById('durLive').textContent = (d.pumpDuration / 1000) + 's';
+
+      document.getElementById('pumpBtn').disabled = d.pumpRunning;
+
+      document.getElementById('connStatus').innerHTML =
+        '<span class="status-dot dot-green"></span> Connected';
+    })
+    .catch(function() {
+      document.getElementById('connStatus').innerHTML =
+        '<span class="status-dot dot-red"></span> Disconnected';
+    });
+}
+
+function setThreshold(val) {
+  fetch('/api/threshold', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'value=' + val
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    showToast('Threshold set to ' + d.threshold + '%');
+  })
+  .catch(function() { showToast('Failed to set threshold', true); });
+}
+
+function triggerPump() {
+  document.getElementById('pumpBtn').disabled = true;
+  fetch('/api/pump', { method: 'POST' })
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      showToast(d.status);
+      setTimeout(updateDashboard, 500);
+    })
+    .catch(function() { showToast('Failed to trigger pump', true); });
+}
+
+function setSettings() {
+  var thresh = document.getElementById('threshSlider').value;
+  var dur = document.getElementById('durationSlider').value * 1000;
+  fetch('/api/settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'threshold=' + thresh + '&pumpDuration=' + dur
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    showToast('Settings updated');
+  })
+  .catch(function() { showToast('Failed to update settings', true); });
+}
+
+updateDashboard();
+setInterval(updateDashboard, 3000);
+</script>
+
+</body>
+</html>
