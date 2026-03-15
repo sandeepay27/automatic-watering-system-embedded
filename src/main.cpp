@@ -2,8 +2,8 @@
 #include <ThingSpeak.h>
 
 // ----------- WIFI CONFIG -----------
-const char* ssid = "Dialog 4G 076";
-const char* password = "F238FFC1";
+const char* ssid = "Yohan";
+const char* password = "12345678910";
 
 // ----------- THINGSPEAK CONFIG -----------
 unsigned long channelID = 3272861;
@@ -13,15 +13,15 @@ WiFiClient client;
 
 // ----------- PIN CONFIG -----------
 #define SENSOR A0
-#define RELAY D1
+#define RELAY 5
 
 // ----------- CALIBRATION VALUES -----------
 // !!! CHANGE THESE AFTER TESTING RAW VALUES !!!
-int dryValue = 850;   // Raw value when sensor is DRY (example)
-int wetValue = 350;   // Raw value when sensor is WET (example)
+int dryValue = 1000;   // Raw value when sensor is DRY (example)
+int wetValue = 700;   // Raw value when sensor is WET (example)
 
 // ----------- SETTINGS -----------
-int threshold = 25;       // Pump turns ON if moisture % < threshold
+int threshold = 50;       // Pump turns ON if moisture % < threshold
 int pumpDuration = 3000;  // 3 seconds
 unsigned long lastPumpTime = 0;
 
@@ -37,52 +37,7 @@ void connectWiFi() {
     Serial.println("\nConnected!");
 }
 
-void setup() {
-    Serial.begin(115200);
-
-    pinMode(RELAY, OUTPUT);
-    digitalWrite(RELAY, HIGH); // Relay OFF (active LOW)
-
-    connectWiFi();
-    ThingSpeak.begin(client);
-
-    Serial.println("System Started...");
-}
-
-void loop() {
-
-    int rawValue = analogRead(SENSOR);
-
-    // Proper calibrated percentage
-    int moisturePercent = map(rawValue, dryValue, wetValue, 0, 100);
-    moisturePercent = constrain(moisturePercent, 0, 100);
-
-    int pumpStatus = 0;
-    unsigned long currentTime = millis();
-
-    Serial.print("Raw: ");
-    Serial.print(rawValue);
-    Serial.print(" | Moisture %: ");
-    Serial.println(moisturePercent);
-
-    // ----------- RELAY LOGIC (FIXED) -----------
-    if (moisturePercent < threshold) {
-        Serial.println("Soil Dry → Pump ON");
-        digitalWrite(RELAY, LOW);
-        pumpStatus = 1;
-        lastPumpTime = currentTime;
-
-        delay(pumpDuration);
-
-        digitalWrite(RELAY, HIGH);
-        Serial.println("Pump OFF");
-    } else {
-        Serial.println("Soil Wet → Pump OFF");
-    }
-
-    // ----------- SEND DATA TO THINGSPEAK -----------
-    unsigned long secondsSincePump = (currentTime - lastPumpTime) / 1000;
-
+void sendToThingSpeak(int moisturePercent, int pumpStatus, unsigned long secondsSincePump, int threshold) {
     ThingSpeak.setField(1, moisturePercent);
     ThingSpeak.setField(2, pumpStatus);
     ThingSpeak.setField(3, (long)secondsSincePump);
@@ -96,6 +51,68 @@ void loop() {
         Serial.print("ThingSpeak Error: ");
         Serial.println(status);
     }
+}
+
+int controlPump(int moisturePercent, int threshold) {
+    int pumpStatus = 0;
+
+    if (moisturePercent < threshold) {
+        Serial.println("Soil Dry → Pump ON");
+        digitalWrite(RELAY, HIGH);
+        pumpStatus = 1;
+        lastPumpTime = millis();
+
+        delay(pumpDuration);
+
+        digitalWrite(RELAY, LOW);
+        Serial.println("Pump OFF");
+    } else {
+        Serial.println("Soil Wet → Pump OFF");
+    }
+
+    return pumpStatus;
+}
+
+int readSensor() {
+    int rawValue = analogRead(SENSOR);
+
+    // Proper calibrated percentage
+    int moisturePercent = map(rawValue, dryValue, wetValue, 0, 100);
+    moisturePercent = constrain(moisturePercent, 0, 100);
+
+    Serial.print("Raw: ");
+    Serial.print(rawValue);
+    Serial.print(" | Moisture %: ");
+    Serial.println(moisturePercent);
+
+    return moisturePercent;
+}
+
+void setup() {
+    Serial.begin(115200);
+
+    pinMode(RELAY, OUTPUT);
+    pinMode(SENSOR, INPUT);
+    digitalWrite(RELAY, LOW); // Relay OFF (active HIGH)
+
+    connectWiFi();
+    ThingSpeak.begin(client);
+
+    Serial.println("System Started...");
+}
+
+void loop() {
+
+    // ----------- SENSOR READING -----------
+    int moisturePercent = readSensor();
+
+    // ----------- RELAY LOGIC -----------
+    int pumpStatus = controlPump(moisturePercent, threshold);
+
+    // ----------- SEND DATA TO THINGSPEAK -----------
+    unsigned long currentTime = millis();
+    unsigned long secondsSincePump = ((currentTime - lastPumpTime) / 1000)/60;
+    sendToThingSpeak(moisturePercent, pumpStatus, secondsSincePump, threshold);
 
     delay(15000);
 }
